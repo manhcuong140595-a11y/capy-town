@@ -63,6 +63,9 @@
     #backupPanel textarea { width: 100%; padding: 8px 10px; border: 1px solid #ecd9c8; border-radius: 10px; font: 12px/1.4 ui-monospace, Consolas, monospace; background: #fffdfb; color: var(--ink); resize: vertical; }
     .row-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
     .msg { margin-top: 10px; font-size: 13px; }
+    .wardrobe { display: flex; flex-wrap: wrap; gap: 6px; }
+    .wardrobe .item { padding: 4px 10px; border-radius: 999px; background: #f1e9e1; font-size: 12px; opacity: 0.75; }
+    .wardrobe .item.on { background: #ffe1cc; opacity: 1; font-weight: 600; }
     .msg.ok { color: #2f7d4f; }
     .msg.err { color: #c2412d; }
     .room .lv { font-weight: 700; color: var(--accent); }
@@ -140,6 +143,7 @@
     <button id="btnRec">⏺ Quay video</button>
     <button id="btnTime">🌗 Giờ thật</button>
     <button id="btnBackup">💾 Sao lưu</button>
+    <button id="btnSound">🔊 Âm thanh</button>
     <button id="btnReset">↺ Làm lại</button>
   </div>
 
@@ -387,7 +391,7 @@
         leg.geometry.translate(0, -0.21, 0); leg.position.y = 0.42;
         return leg;
       });
-      if (hat) part(new THREE.CylinderGeometry(0.22, 0.3, 0.22, 12), mat(hat), 0, 1.58, 0.82);
+      g.userData.hat = hat ? part(new THREE.CylinderGeometry(0.22, 0.3, 0.22, 12), mat(hat), 0, 1.58, 0.82) : null;
       g.scale.setScalar(scale);
       g.userData.legs = legs;
       return g;
@@ -781,6 +785,78 @@
       return { i, t, a, home, capy, status, state: 'idle', path: [], timer: 0, faceTo: capy.rotation.y };
     });
 
+    // ===== Tủ đồ: capy của mỗi phòng mặc thêm đồ khi phòng lên cấp =====
+    const OUTFIT = [
+      { lv: 2, key: 'scarf', icon: '🧣', name: 'Khăn quàng' },
+      { lv: 4, key: 'glasses', icon: '👓', name: 'Kính tròn' },
+      { lv: 6, key: 'flower', icon: '🌸', name: 'Hoa cài tai' },
+      { lv: 9, key: 'crown', icon: '👑', name: 'Vương miện' },
+    ];
+    function dressCapy(capy, color) {
+      const items = {};
+      const wear = (key, group, x, y, z) => {
+        group.position.set(x, y, z);
+        group.traverse((o) => { o.castShadow = true; });
+        group.visible = false;
+        capy.add(group);
+        items[key] = group;
+      };
+      // 🧣 khăn quàng màu đậm của phòng: vòng quanh cổ + đuôi khăn
+      const scarfMat = mat(new THREE.Color(color).offsetHSL(0, 0.15, -0.15));
+      const scarf = new THREE.Group();
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.47, 0.11, 8, 22), scarfMat);
+      ring.rotation.x = Math.PI / 2 - 0.5;
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.36, 0.08), scarfMat);
+      tail.position.set(0.26, -0.26, 0.4);
+      tail.rotation.z = 0.2;
+      scarf.add(ring, tail);
+      wear('scarf', scarf, 0, 1.0, 0.66);
+      // 👓 kính tròn trước mắt
+      const frame = mat('#2b211c');
+      const glasses = new THREE.Group();
+      [-0.24, 0.24].forEach((x) => {
+        const lens = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.022, 6, 18), frame);
+        lens.position.x = x;
+        glasses.add(lens);
+      });
+      const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.025, 0.025), frame);
+      bridge.position.y = 0.02;
+      glasses.add(bridge);
+      wear('glasses', glasses, 0, 1.3, 1.3);
+      // 🌸 hoa cài tai phải
+      const flower = new THREE.Group();
+      flower.add(new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), mat('#ffd166')));
+      for (let k = 0; k < 5; k++) {
+        const petal = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), mat('#ff8fab'));
+        petal.position.set(Math.cos((k / 5) * Math.PI * 2) * 0.08, Math.sin((k / 5) * Math.PI * 2) * 0.08, 0);
+        flower.add(petal);
+      }
+      wear('flower', flower, 0.34, 1.64, 0.74);
+      // 👑 vương miện vàng (thay cho mũ)
+      const gold = mat('#ffcc33', { metalness: 0.5, roughness: 0.35, side: THREE.DoubleSide });
+      const crown = new THREE.Group();
+      crown.add(new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.22, 0.14, 10, 1, true), gold));
+      for (let k = 0; k < 5; k++) {
+        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.14, 6), gold);
+        const ang = (k / 5) * Math.PI * 2;
+        spike.position.set(Math.cos(ang) * 0.23, 0.13, Math.sin(ang) * 0.23);
+        crown.add(spike);
+      }
+      const gem = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), mat('#e5484d'));
+      gem.position.set(0, 0, 0.25);
+      crown.add(gem);
+      wear('crown', crown, 0, 1.62, 0.82);
+      return items;
+    }
+    function applyOutfit(i) {
+      const lv = levelOf(i), capy = agents[i].capy;
+      OUTFIT.forEach((o) => { capy.userData.outfit[o.key].visible = lv >= o.lv; });
+      if (capy.userData.hat) capy.userData.hat.visible = lv < 9;   // đội vương miện thì cất mũ
+    }
+    agents.forEach((ag) => {
+      ag.capy.userData.outfit = dressCapy(ag.capy, ag.t.color);
+      applyOutfit(ag.i);
+    });
     const ui = {
       done: document.getElementById('done'), streak: document.getElementById('streak'), today: document.getElementById('todayCount'),
       clock: document.getElementById('clock'), now: document.getElementById('now'), log: document.getElementById('logList'), rooms: document.getElementById('rooms'),
@@ -826,15 +902,22 @@
       if (!Object.keys(day).length) delete save.done[key];
       persist();
       const after = levelOf(i);
-      if (after !== before) props[i].grow(after);
+      if (after !== before) { props[i].grow(after); applyOutfit(i); }
+      play(at >= 0 ? 'untick' : 'tick');
       if (after > before) {
         log(`🆙 ${TEAM[i].name} lên cấp ${after}!`);
+        const gift = OUTFIT.find((o) => o.lv === after);
+        if (gift) log(`🎁 Capy ${TEAM[i].name} được mặc ${gift.icon} ${gift.name}!`);
+        setTimeout(() => play('level'), 250);
         props[i].group.userData.pop = 1;
         props[i].badge.setText(`🆙 Lv${after}!`);
         props[i].badge.userData.life = 2.5;
         props[i].badge.visible = true;
       }
-      if (!wasGood && isGoodDay(key)) log('🎉 Hôm nay là một ngày sống tốt! Cả 6 phòng đều có việc.');
+      if (!wasGood && isGoodDay(key)) {
+        log('🎉 Hôm nay là một ngày sống tốt! Cả 6 phòng đều có việc.');
+        setTimeout(() => play('day'), after > before ? 900 : 300);
+      }
       renderRooms();
     }
 
@@ -1014,6 +1097,50 @@
       $('reminder').hidden = true;
     };
 
+    // ===== Âm thanh: tạo bằng Web Audio, không cần file =====
+    const SOUND_KEY = 'capy-town-sound';
+    let soundOn = true;
+    try { soundOn = localStorage.getItem(SOUND_KEY) !== 'off'; } catch {}
+    let audio = null;
+    // Mỗi tiếng là chuỗi nốt: [tần số Hz, bắt đầu sau (giây), dài (giây), kiểu sóng]
+    const SOUNDS = {
+      tick: [[1047, 0, 0.18], [1568, 0.07, 0.25]],
+      untick: [[523, 0, 0.18, 'triangle'], [392, 0.08, 0.22, 'triangle']],
+      level: [[523, 0, 0.2], [659, 0.1, 0.2], [784, 0.2, 0.2], [1047, 0.3, 0.45]],
+      day: [[523, 0, 0.18], [659, 0.12, 0.18], [784, 0.24, 0.18], [1047, 0.36, 0.3], [784, 0.56, 0.18], [1047, 0.68, 0.6]],
+    };
+    function tone(freq, start, dur, type = 'sine') {
+      const t0 = audio.currentTime + start;
+      const osc = audio.createOscillator(), gain = audio.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t0);
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.exponentialRampToValueAtTime(0.16, t0 + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      osc.connect(gain).connect(audio.destination);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.05);
+    }
+    function play(kind) {
+      if (!soundOn) return;
+      try {
+        audio ||= new (window.AudioContext || window.webkitAudioContext)();
+        if (audio.state === 'suspended') audio.resume();
+        for (const [f, s, d, type] of SOUNDS[kind]) tone(f, s, d, type);
+      } catch {}
+    }
+    function renderSoundBtn() {
+      $('btnSound').textContent = soundOn ? '🔊 Âm thanh' : '🔇 Tắt âm';
+      $('btnSound').classList.toggle('on', soundOn);
+    }
+    $('btnSound').onclick = () => {
+      soundOn = !soundOn;
+      try { localStorage.setItem(SOUND_KEY, soundOn ? 'on' : 'off'); } catch {}
+      renderSoundBtn();
+      play('tick');
+    };
+    renderSoundBtn();
+
     // ===== Sao lưu & chuyển máy =====
     // Mã sao lưu = "CAPY1:" + JSON (base64). Nhập luôn GỘP với dữ liệu đang có, không ghi đè.
     const BACKUP_KEY = 'capy-town-last-backup';
@@ -1169,6 +1296,10 @@
           return `<label class="check${on ? ' on' : ''}"><input type="checkbox" data-id="${esc(x.id)}"${on ? ' checked' : ''}> ${esc(x.text)}</label>`;
         }).join('') || '<div class="hint">Phòng chưa có việc nào. Bấm ✏️ Sửa việc để thêm.</div>'}</div>
         <div class="hint">Tích việc bạn đã làm thật · mỗi việc = 1 điểm · ${XP_PER_LEVEL} điểm lên 1 cấp</div>`}
+        <h3>Tủ đồ của capy</h3>
+        <div class="wardrobe">${OUTFIT.map((o) => (lv >= o.lv
+          ? `<span class="item on">${o.icon} ${o.name}</span>`
+          : `<span class="item">🔒 ${o.name} · Lv${o.lv}</span>`)).join('')}</div>
         <h3>Capy đang</h3><div id="roomStatus">${agents[i].status.userData.text}</div>`;
     }
 
