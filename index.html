@@ -56,6 +56,15 @@
     body.in-room #log { display: none; }
     #reminder { left: 16px; right: 16px; bottom: 84px; margin: 0 auto; width: fit-content; max-width: calc(100vw - 32px); display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 16px; font-size: 14px; background: #fff4e6; }
     #reminder[hidden], body.in-room #reminder { display: none; }
+    #backupPanel { top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(400px, calc(100vw - 32px)); max-height: calc(100vh - 40px); overflow: auto; padding: 16px 18px; font-size: 14px; z-index: 10; background: rgba(255, 255, 255, 0.97); }
+    #backupPanel[hidden] { display: none; }
+    #backupPanel h2 { margin: 0 0 6px; font-size: 19px; }
+    #backupPanel h3 { margin: 14px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.5px; opacity: 0.7; }
+    #backupPanel textarea { width: 100%; padding: 8px 10px; border: 1px solid #ecd9c8; border-radius: 10px; font: 12px/1.4 ui-monospace, Consolas, monospace; background: #fffdfb; color: var(--ink); resize: vertical; }
+    .row-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    .msg { margin-top: 10px; font-size: 13px; }
+    .msg.ok { color: #2f7d4f; }
+    .msg.err { color: #c2412d; }
     .room .lv { font-weight: 700; color: var(--accent); }
     .bar { grid-column: 1 / -1; height: 5px; background: #f1e4d8; border-radius: 3px; overflow: hidden; }
     .bar i { display: block; height: 100%; background: var(--accent); transition: width 0.4s; }
@@ -95,6 +104,26 @@
     <button id="btnReminderGo" class="on">Vào làm</button>
     <button id="btnReminderClose" class="mini" title="Để mai nhắc tiếp">✕</button>
   </div>
+  <div id="backupPanel" class="card" hidden role="dialog" aria-label="Sao lưu và chuyển máy">
+    <h2>💾 Sao lưu &amp; chuyển máy</h2>
+    <div class="hint">Dữ liệu chỉ nằm trong trình duyệt này. Sao lưu để không mất tiến trình, hoặc chuyển sang máy khác.</div>
+    <div id="backupInfo" class="hint"></div>
+    <h3>Gửi đi</h3>
+    <div class="row-btns">
+      <button id="btnCopyCode" class="on">📋 Sao chép mã</button>
+      <button id="btnDownload">⬇️ Tải file</button>
+    </div>
+    <h3>Nhận về</h3>
+    <textarea id="importCode" rows="3" placeholder="Dán mã sao lưu vào đây…" aria-label="Mã sao lưu"></textarea>
+    <div class="row-btns">
+      <button id="btnImportCode" class="on">Nhập mã</button>
+      <button id="btnPickFile">⬆️ Mở file</button>
+      <input id="fileInput" type="file" accept=".json,application/json" hidden />
+    </div>
+    <div class="hint">Nhập sẽ <b>gộp</b> với dữ liệu đang có, không xoá việc nào.</div>
+    <div id="backupMsg" class="msg"></div>
+    <div class="row-btns"><button id="btnCloseBackup">Đóng</button></div>
+  </div>
   <div id="roomPanel" class="card" hidden>
     <div class="nav">
       <button id="btnPrevRoom" title="Phòng trước">◀</button>
@@ -110,6 +139,7 @@
     <button id="btnFollow">👀 Theo dõi capy</button>
     <button id="btnRec">⏺ Quay video</button>
     <button id="btnTime">🌗 Giờ thật</button>
+    <button id="btnBackup">💾 Sao lưu</button>
     <button id="btnReset">↺ Làm lại</button>
   </div>
 
@@ -984,6 +1014,108 @@
       $('reminder').hidden = true;
     };
 
+    // ===== Sao lưu & chuyển máy =====
+    // Mã sao lưu = "CAPY1:" + JSON (base64). Nhập luôn GỘP với dữ liệu đang có, không ghi đè.
+    const BACKUP_KEY = 'capy-town-last-backup';
+    const CODE_PREFIX = 'CAPY1:';
+    function toB64(str) {
+      const bytes = new TextEncoder().encode(str);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return btoa(bin);
+    }
+    const fromB64 = (b64) => new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+    const backupJson = () => JSON.stringify({ app: 'capy-town', version: 2, exportedAt: new Date().toISOString(), save });
+    function renderBackupInfo() {
+      let last = '';
+      try { last = localStorage.getItem(BACKUP_KEY) || ''; } catch {}
+      const days = Object.keys(save.done).length;
+      $('backupInfo').textContent = `Đang có ${days} ngày đã đánh dấu · ${last ? `sao lưu lần cuối ${new Date(last).toLocaleString('vi-VN')}` : 'chưa sao lưu lần nào'}`;
+    }
+    function markBackup() {
+      try { localStorage.setItem(BACKUP_KEY, new Date().toISOString()); } catch {}
+      renderBackupInfo();
+    }
+    function showMsg(text, ok = true) {
+      $('backupMsg').textContent = text;
+      $('backupMsg').className = `msg ${ok ? 'ok' : 'err'}`;
+    }
+    $('btnBackup').onclick = () => { $('backupPanel').hidden = false; showMsg(''); renderBackupInfo(); };
+    $('btnCloseBackup').onclick = () => { $('backupPanel').hidden = true; };
+    $('btnCopyCode').onclick = async () => {
+      const code = CODE_PREFIX + toB64(backupJson());
+      try {
+        await navigator.clipboard.writeText(code);
+        markBackup();
+        showMsg('✅ Đã sao chép mã. Dán vào Zalo/Messenger gửi cho chính bạn, rồi mở Capy Town ở máy kia và dán vào ô "Nhận về".');
+      } catch {
+        $('importCode').value = code;
+        $('importCode').select();
+        showMsg('Không tự sao chép được: mã đã nằm trong ô bên dưới, bạn bôi đen rồi sao chép thủ công.', false);
+      }
+    };
+    $('btnDownload').onclick = () => {
+      const url = URL.createObjectURL(new Blob([backupJson()], { type: 'application/json' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `capy-town-sao-luu-${dayKey()}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      markBackup();
+      showMsg('✅ Đã tải file sao lưu.');
+    };
+    $('btnPickFile').onclick = () => $('fileInput').click();
+    $('fileInput').onchange = async (e) => {
+      const file = e.target.files[0];
+      if (file) importBackup(await file.text());
+      e.target.value = '';
+    };
+    $('btnImportCode').onclick = () => importBackup($('importCode').value);
+
+    function importBackup(raw) {
+      let data;
+      try {
+        let text = String(raw).trim();
+        if (text.startsWith(CODE_PREFIX)) text = fromB64(text.slice(CODE_PREFIX.length).replace(/\s+/g, ''));
+        data = JSON.parse(text);
+      } catch { data = null; }
+      const inc = data && data.app === 'capy-town' && data.save;
+      if (!inc || !inc.done || typeof inc.done !== 'object') { showMsg('❌ Mã hoặc file này không phải bản sao lưu Capy Town.', false); return; }
+      // Gộp việc đã tích theo từng ngày (bỏ qua dữ liệu lạ)
+      let added = 0;
+      for (const [day, rooms] of Object.entries(inc.done)) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !rooms || typeof rooms !== 'object') continue;
+        for (const [r, ids] of Object.entries(rooms)) {
+          const i = Number(r);
+          if (!(i >= 0 && i < TEAM.length) || !Array.isArray(ids)) continue;
+          const list = ((save.done[day] ||= {})[i] ||= []);
+          for (const id of ids) {
+            const v = typeof id === 'number' ? `d${id}` : String(id).slice(0, 40);
+            if (!list.includes(v)) { list.push(v); added++; }
+          }
+        }
+      }
+      // Danh sách việc: giữ của máy này, thêm những việc chỉ có trong bản sao lưu
+      let newTasks = 0;
+      if (Array.isArray(inc.tasks) && inc.tasks.length === TEAM.length) {
+        if (!save.tasks) save.tasks = TEAM.map((_, j) => tasksOf(j));
+        inc.tasks.forEach((list, i) => {
+          if (!Array.isArray(list)) return;
+          for (const t of list) {
+            if (!t || typeof t.id !== 'string' || typeof t.text !== 'string') continue;
+            if (save.tasks[i].some((x) => x.id === t.id) || save.tasks[i].length >= MAX_TASKS) continue;
+            save.tasks[i].push({ id: t.id.slice(0, 40), text: t.text.slice(0, 60) });
+            newTasks++;
+          }
+        });
+      }
+      // Điểm = tổng số việc đã tích qua mọi ngày
+      save.xp = TEAM.map((_, i) => Object.values(save.done).reduce((n, day) => n + ((day[i] || []).length), 0));
+      persist();
+      showMsg(`✅ Đã gộp ${added} việc đã tích${newTasks ? ` và ${newTasks} việc mới trong danh sách` : ''}. Đang tải lại…`);
+      setTimeout(() => location.reload(), 1500);
+    }
+
     $('btnTime').onclick = (e) => {
       timePreset = (timePreset + 1) % TIME_PRESETS.length;
       e.target.textContent = TIME_PRESETS[timePreset][1];
@@ -1099,6 +1231,7 @@
     });
     addEventListener('keydown', (e) => {
       if (e.target.matches('input, textarea')) return;   // đang gõ tên việc thì phím mũi tên/Esc không chuyển phòng
+      if (e.key === 'Escape' && !$('backupPanel').hidden) { $('backupPanel').hidden = true; return; }
       if (e.key === 'Escape') exitRoom();
       else if (roomView >= 0 && e.key === 'ArrowLeft') enterRoom(roomView - 1);
       else if (roomView >= 0 && e.key === 'ArrowRight') enterRoom(roomView + 1);
